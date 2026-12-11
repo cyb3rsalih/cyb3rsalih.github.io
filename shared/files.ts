@@ -32,10 +32,10 @@ export async function safePath(root: string, relative: string, options: { create
   return path;
 }
 
-export async function atomicWrite(path: string, contents: string | Uint8Array) {
+export async function atomicWrite(path: string, contents: string | Uint8Array, mode = 0o644) {
   const temporary = join(dirname(path), `.write-${randomUUID()}`);
   try {
-    await writeFile(temporary, contents, { flag: 'wx', mode: 0o644 });
+    await writeFile(temporary, contents, { flag: 'wx', mode: mode & 0o777 });
     await rename(temporary, path);
   } finally {
     await rm(temporary, { force: true });

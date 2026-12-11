@@ -78,7 +78,7 @@ test('Markdown preview keeps formatting and strips unsanctioned HTML and remote 
 test('publishes the reviewed Markdown and image through the real build to a bare local remote', { timeout: 150_000 }, async (t) => {
   const { root } = await repository(t, true);
   const draft = await createDraft(root);
-  const bytes = await readFile(join(root, 'assets/posts/building-my-own-infrastructure/build-path.png'));
+  const bytes = await readFile(join(root, 'assets/posts/fixture-infrastructure/diagram.png'));
   const name = await putImage(root, draft.id, bytes, 'image/png', 'A diagram.png');
   await putImage(root, draft.id, bytes, 'image/png', 'Private unused.png');
   const raw = writeMarkdown(post, `## Review\n\n![An example image](/media/${post.slug}/${name})\n`);
@@ -163,4 +163,80 @@ test('a failed commit restores the reviewed paths and preserves the saved draft'
   assert.equal(await git(root, ['diff', '--cached', '--name-only']), '');
   assert.equal(await git(root, ['rev-parse', 'HEAD']), head);
   assert.equal((await readDraft(root, draft.id)).raw, draft.raw);
+});
+
+test('reviews a published deletion, commits only its files, and retries the approved push', { timeout: 150_000 }, async (t) => {
+  const { root, origin } = await repository(t, true);
+  const slug = 'fixture-infrastructure';
+  const paths = [`assets/posts/${slug}/diagram.png`, `content/posts/${slug}.md`];
+  const draft = await createDraft(root, slug);
+  const untracked = join(root, `assets/posts/${slug}/private.png`);
+  await writeFile(untracked, 'unrelated asset');
+
+  const app = await createAdmin(root, 4322);
+  t.after(() => app.close());
+  const host = '127.0.0.1:4322';
+  const { csrf } = (await app.inject({ url: '/api/session', headers: { host } })).json();
+  const headers = { host, origin: `http://${host}`, 'x-archive-csrf': csrf };
+  assert.equal((await app.inject({ method: 'POST', url: '/api/publish/prepare-delete', headers: { host }, payload: { slug } })).statusCode, 403);
+  assert.equal((await app.inject({ method: 'POST', url: '/api/publish/prepare-delete', headers, payload: { slug: '../outside' } })).statusCode, 400);
+  const prepared = await app.inject({ method: 'POST', url: '/api/publish/prepare-delete', headers, payload: { slug } });
+  assert.equal(prepared.statusCode, 200, prepared.body);
+  const review = prepared.json();
+  assert.equal(review.kind, 'delete');
+  assert.equal(review.title, 'Infrastructure fixture');
+  assert.deepEqual(review.paths, paths);
+  assert.match(review.diff, /deleted file mode/);
+  assert.equal(await git(root, ['diff', '--cached', '--name-only']), '');
+  assert.ok(await statIfExists(join(root, paths[0])));
+  assert.ok(await statIfExists(join(root, paths[1])));
+
+  await git(origin, ['config', 'receive.hideRefs', 'refs/heads/main']);
+  const confirmed = await app.inject({ method: 'POST', url: '/api/publish/confirm', headers, payload: { token: review.token } });
+  assert.equal(confirmed.statusCode, 200, confirmed.body);
+  const failure = confirmed.json();
+  assert.equal(failure.push, 'failed');
+  assert.equal(await git(root, ['log', '-1', '--format=%s']), `content: delete ${slug}\n`);
+  assert.deepEqual((await git(root, ['diff-tree', '--no-commit-id', '--name-status', '-r', failure.commit])).trim().split('\n'),
+    paths.map((path) => `D\t${path}`));
+  assert.equal(await statIfExists(join(root, paths[0])), undefined);
+  assert.equal(await statIfExists(join(root, paths[1])), undefined);
+  assert.equal(await readFile(untracked, 'utf8'), 'unrelated asset');
+  assert.equal((await readDraft(root, draft.id)).raw, draft.raw);
+
+  await git(origin, ['config', '--unset', 'receive.hideRefs']);
+  const retried = await app.inject({ method: 'POST', url: '/api/publish/retry', headers, payload: { token: failure.retryToken } });
+  assert.equal(retried.statusCode, 200, retried.body);
+  assert.equal(retried.json().push, 'succeeded');
+  assert.equal(retried.json().commit, failure.commit);
+  assert.match(await git(root, ['ls-remote', 'origin', 'refs/heads/main']), new RegExp(failure.commit));
+  const dashboard = (await app.inject({ url: '/api/dashboard', headers: { host } })).json();
+  assert.deepEqual(dashboard.published.map((post: { slug: string }) => post.slug), ['fixture-markdown', 'fixture-turkish']);
+});
+
+test('deletion protects local edits and restores reviewed files on commit failure', async (t) => {
+  const { root } = await repository(t, true);
+  const slug = 'fixture-infrastructure';
+  const article = join(root, `content/posts/${slug}.md`);
+  const asset = join(root, `assets/posts/${slug}/diagram.png`);
+  const before = await readFile(article, 'utf8');
+  const bytes = await readFile(asset);
+  const head = await git(root, ['rev-parse', 'HEAD']);
+  const workflow = publishing(root, async () => {});
+
+  const stale = await workflow.prepareDeletion(slug);
+  const changed = before + '\nManual local edit.\n';
+  await writeFile(article, changed);
+  await assert.rejects(workflow.confirm(stale.token), /has local changes/);
+  assert.equal(await readFile(article, 'utf8'), changed);
+  await writeFile(article, before);
+
+  const review = await workflow.prepareDeletion(slug);
+  await git(root, ['config', 'commit.gpgsign', 'true']);
+  await git(root, ['config', 'gpg.program', '/nonexistent/signing-fixture']);
+  await assert.rejects(workflow.confirm(review.token), /could not create the commit/);
+  assert.equal(await readFile(article, 'utf8'), before);
+  assert.deepEqual(await readFile(asset), bytes);
+  assert.equal(await git(root, ['diff', '--cached', '--name-only']), '');
+  assert.equal(await git(root, ['rev-parse', 'HEAD']), head);
 });

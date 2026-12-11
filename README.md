@@ -98,6 +98,7 @@ Yazıda görsel yoksa komuttan görsel yolunu çıkarın. Doğrudan `main` dalı
 - **Publish** doğrulamayı çalıştırır. CMS, `main` dalının origin ile aynı commit üzerinde olduğunu ve Git'te çakışma veya devam eden işlem bulunmadığını kontrol eder. Önceden stage edilmiş değişikliklerinizi bitirin. İlgisiz unstaged ve untracked değişiklikler yerinde kalır.
 - CMS aday dosyaları ayrı Git indeksi ve geçici dizinde hazırlar. Çalışan projedeki bağımlılıkları kullanarak, son commit ve aday dosyalar üzerinden içerik doğrulaması, site tip kontrolü, Astro derlemesi ve Pagefind indekslemesi yapar.
 - **Commit and push** onayı sonrası yalnızca farkta gösterilen yazı ve görseller commit edilir. Bağlantı veya Git kuralı push'u engellerse commit yerelde kalır, taslak korunur. Açık oturumdaki **Retry push** aynı commit'i dener. Sunucu yeniden başladıysa Git durumunu ve commit'i inceleyip normal Git ile devam edin.
+- **./posts/** listesindeki **Delete…** yayımlanmış yazı ve Markdown'da referans verilen görseller için silme önizlemesi açar. **Delete and push** bu dosyaları tek commit ile kaldırır. Silinen sürüme Git geçmişinden erişebilirsiniz.
 - Push sonucunu CMS'de, Pages dağıtım sonucunu GitHub Actions'da izleyin. CMS incelemesi 15 dakika geçerlidir. Yerel Git hook'ları CMS'nin Git işlemlerinde devre dışıdır. Git ile manuel yayın kendi Git ayarlarınızı kullanır. Yayın öncesi olası anahtarların bazı yaygın biçimleri denetlenir. Farkı incelerken dosyaların ve görsellerin içeriğini kontrol edin.
 
 ## GitHub Pages

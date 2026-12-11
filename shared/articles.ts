@@ -46,6 +46,7 @@ export function inspectImageFile(bytes: Uint8Array, name: string) {
 
 export async function readPublicPosts(root: string) {
   const folder = await safePath(root, 'content/posts', { directory: true });
+  if (!(await statIfExists(folder))) return [];
   const entries = await readdir(folder, { withFileTypes: true });
   const slugs = new Map<string, string>();
   const posts = [];

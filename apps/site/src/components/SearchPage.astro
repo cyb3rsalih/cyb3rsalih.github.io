@@ -1,11 +1,12 @@
 ---
 import Base from '../layouts/Base.astro';
-import { link } from '../lib/site.ts';
+import { link, publicPosts } from '../lib/site.ts';
 interface Props { language: 'en' | 'tr' }
 const { language } = Astro.props;
+const hasPosts = (await publicPosts()).some(({ data }) => data.language === language);
 const text = language === 'tr'
-  ? { title: 'Arşivde ara', terms: 'Arama terimleri', example: 'ör. arşiv', button: 'Ara' }
-  : { title: 'Search the archive', terms: 'Search terms', example: 'e.g. Linux', button: 'Search' };
+  ? { title: 'Arşivde ara', terms: 'Arama terimleri', example: 'ör. arşiv', button: 'Ara', empty: 'Yayımlanmış Türkçe yazı yok.' }
+  : { title: 'Search the archive', terms: 'Search terms', example: 'e.g. Linux', button: 'Search', empty: 'No published articles in English.' };
 ---
 <Base title={text.title} active="search" language={language} noIndex>
   <header class="page-heading"><p class="prompt">$ grep ./posts/</p><h1>{text.title}</h1></header>
@@ -13,13 +14,15 @@ const text = language === 'tr'
     <a class="filter" href={link('search/en/')} data-search-language aria-current={language === 'en' ? 'page' : undefined}>English</a>
     <a class="filter" href={link('search/tr/')} data-search-language lang="tr" aria-current={language === 'tr' ? 'page' : undefined}>Türkçe</a>
   </nav>
-  <form class="search-page" role="search" data-index={link('pagefind/pagefind.js')} data-base={link()}>
+  <form class="search-page" role="search" hidden={!hasPosts} data-index={link('pagefind/pagefind.js')} data-base={link()}>
     <label for="query">{text.terms}</label>
     <div><input type="search" id="query" name="q" required maxlength="120" placeholder={text.example} /><button>{text.button}</button></div>
   </form>
   <p id="search-status" class="muted" role="status"></p>
   <ol id="search-results" class="search-results"></ol>
-  <noscript><p>Full-text search needs JavaScript. <a href={link('archive/')}>Browse the archive</a>.</p></noscript>
+  {hasPosts
+    ? <noscript><p>Full-text search needs JavaScript. <a href={link('archive/')}>Browse the archive</a>.</p></noscript>
+    : <p class="muted">{text.empty}</p>}
 </Base>
 <script>
   type SearchResult = { url: string; excerpt: string; meta: { title?: string; description?: string } };
@@ -37,14 +40,14 @@ const text = language === 'tr'
     const query = input.value.trim();
     const version = ++generation;
     list.replaceChildren();
-    status.textContent = query ? (tr ? 'Aranıyor…' : 'Searching…') : '';
+    status.textContent = query && !form.hidden ? (tr ? 'Aranıyor…' : 'Searching…') : '';
     for (const anchor of document.querySelectorAll<HTMLAnchorElement>('[data-search-language]')) {
       const url = new URL(anchor.href);
       if (query) url.searchParams.set('q', query);
       else url.searchParams.delete('q');
       anchor.href = url.href;
     }
-    if (!query) return;
+    if (!query || form.hidden) return;
     try {
       engine ??= import(/* @vite-ignore */ form.dataset.index!).then(async (module: Pagefind) => {
         await module.options({ baseUrl: base });

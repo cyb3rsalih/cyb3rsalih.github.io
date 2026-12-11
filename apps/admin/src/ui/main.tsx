@@ -10,8 +10,9 @@ import '../../../../shared/article.css';
 import './admin.css';
 import { siteConfig } from '../../../../site.config.ts';
 import { api, errorMessage } from './api.ts';
-import type { Dashboard, Delivery, Draft, Remote } from './api.ts';
+import type { Dashboard, Delivery, Draft, Remote, Review } from './api.ts';
 import { DeliveryStatus } from './DeliveryStatus.tsx';
+import { ReviewDialog } from './ReviewDialog.tsx';
 
 const Editor = lazy(() => import('./Editor.tsx'));
 
@@ -25,6 +26,7 @@ function App() {
   const [remoteUrl, setRemoteUrl] = useState<string>();
   const [running, setRunning] = useState('');
   const [delivery, setDelivery] = useState<Delivery>();
+  const [review, setReview] = useState<Review>();
 
   const refresh = useCallback(async () => {
     try { setData(await api<Dashboard>('dashboard')); }
@@ -61,12 +63,24 @@ function App() {
     finally { setRunning(''); }
   }
 
-  async function retry(token: string) {
-    setRunning('retry');
+  async function prepareDeletion(slug: string) {
+    setRunning('prepare-delete');
     setError('');
-    try { setDelivery(await api<Delivery>('publish/retry', 'POST', { token })); await refresh(); }
+    try { setReview(await api<Review>('publish/prepare-delete', 'POST', { slug })); }
     catch (failure) { setError(errorMessage(failure)); }
     finally { setRunning(''); }
+  }
+
+  async function send(kind: 'confirm' | 'retry', token: string) {
+    setRunning('push');
+    setError('');
+    try {
+      setDelivery(await api<Delivery>(`publish/${kind}`, 'POST', { token }));
+      setReview(undefined);
+      await refresh();
+    }
+    catch (failure) { setError(errorMessage(failure)); }
+    finally { setReview(undefined); setRunning(''); }
   }
 
   function close(result?: Delivery) {
@@ -95,7 +109,8 @@ function App() {
           <button type="button" className="primary" onClick={() => { void open(); }} disabled={!!running || !data}>+ New article</button>
         </div>
         {error && <p role="alert" className="error">{error}</p>}
-        {delivery && <><DeliveryStatus delivery={delivery} />{delivery.retryToken && <button type="button" onClick={() => { void retry(delivery.retryToken!); }} disabled={!!running}>Retry push</button>}</>}
+        {delivery && <><DeliveryStatus delivery={delivery} />{delivery.retryToken && <button type="button" onClick={() => { void send('retry', delivery.retryToken!); }} disabled={!!running}>Retry push</button>}</>}
+        {running === 'prepare-delete' && <p role="status">Checking the removal…</p>}
         {!data && !error && <p role="status">Reading local files…</p>}
         {!data && error && <button type="button" onClick={() => { setError(''); void refresh(); }}>Retry dashboard</button>}
         {data && <div className="dashboard-grid">
@@ -109,7 +124,14 @@ function App() {
             <section className="panel" aria-labelledby="published-heading">
               <h2 id="published-heading">./posts/ <span>{published!.length}</span></h2>
               {published!.length === 0 ? <p className="muted empty">No published articles.</p> : <ul className="file-list">
-                {published!.map((item) => <li key={item.slug}><button type="button" onClick={() => { void open(undefined, item.slug); }} disabled={!!running}>{item.title}</button><time dateTime={item.date}>{item.date}</time></li>)}
+                {published!.map((item) => <li key={item.slug}>
+                  <button type="button" onClick={() => { void open(undefined, item.slug); }} disabled={!!running}>{item.title}</button>
+                  <div className="post-actions">
+                    <time dateTime={item.date}>{item.date}</time>
+                    <button type="button" className="delete-post" aria-label={`Delete ${item.title}`}
+                      onClick={() => { void prepareDeletion(item.slug); }} disabled={!!running || !!delivery?.retryToken}>Delete…</button>
+                  </div>
+                </li>)}
               </ul>}
             </section>
           </div>
@@ -140,6 +162,8 @@ function App() {
           </aside>
         </div>}
       </>}
+      {review && <ReviewDialog review={review} running={!!running} onCancel={() => setReview(undefined)}
+        onConfirm={() => { void send('confirm', review.token); }} />}
     </main>
   </>;
 }

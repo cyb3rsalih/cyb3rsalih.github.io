@@ -7,7 +7,7 @@ import { validateContent } from '../shared/articles.ts';
 import { safePath, statIfExists } from '../shared/files.ts';
 import { exec } from '../apps/admin/src/server/git.ts';
 import { deployment } from '../site.config.ts';
-import { project, projectFixture, temporary } from './helpers.ts';
+import { projectFixture, temporary } from './helpers.ts';
 
 const metadata = {
   title: 'İstanbul ve özgür yazılım', slug: 'istanbul-ve-ozgur-yazilim',
@@ -61,12 +61,12 @@ test('build outputs subpath links, Markdown, RSS, Pagefind and no private files'
   const draftFolder = join(root, '.local-drafts/example/assets');
   await mkdir(draftFolder, { recursive: true });
   await writeFile(join(draftFolder, '../article.md'), 'Local private marker');
-  const png = await readFile(join(project, 'assets/posts/building-my-own-infrastructure/build-path.png'));
+  const png = await readFile(join(root, 'assets/posts/fixture-infrastructure/diagram.png'));
   await writeFile(join(draftFolder, 'private.png'), png);
   await mkdir(join(root, 'assets/posts/legacy-draft'), { recursive: true });
   await writeFile(join(root, 'assets/posts/legacy-draft/private.png'), png);
 
-  for (let sequence = 0; sequence < 7; sequence++) {
+  for (let sequence = 0; sequence < 9; sequence++) {
     const slug = `fixture-${sequence}`;
     await writeFile(join(root, `content/posts/${slug}.md`), writeMarkdown({
       ...metadata, slug, title: `Pagination sample ${sequence}`, date: '2026-10-01',
@@ -79,30 +79,30 @@ test('build outputs subpath links, Markdown, RSS, Pagefind and no private files'
   const dist = join(root, 'apps/site/dist');
   const html = (name: string) => readFile(join(dist, name), 'utf8');
   const home = await html('index.html');
-  assert.match(home, /href="\/notes\/posts\/notes-on-linux-internals\//);
+  assert.match(home, /href="\/notes\/posts\/fixture-infrastructure\//);
   assert.match(home, /href="\/notes\/page\/2\//);
   assert.match(home, /\/notes\/_astro\//);
   assert.match(await html('page/2/index.html'), /rel="prev" href="\/notes\//);
   assert.match(await html('order/oldest/index.html'), /Oldest first/);
-  assert.match(await html('categories/tooling/index.html'), /Git as a content management system/);
-  assert.match(await html('tags/bbs/index.html'), /old internet/);
-  const post = await html('posts/building-my-own-infrastructure/index.html');
+  assert.match(await html('categories/tooling/index.html'), /Markdown fixture/);
+  assert.match(await html('tags/bbs/index.html'), /Eski internet/);
+  const post = await html('posts/fixture-infrastructure/index.html');
   assert.match(post, /<table>/);
   assert.match(post, /class="code-frame"/);
   assert.match(post, /class="astro-code/);
   assert.match(post, /data-language="sh"/);
-  assert.match(post, /\/notes\/media\/building-my-own-infrastructure\/build-path\.png/);
-  assert.match(post, /width="720" height="180" loading="lazy"/);
-  const hello = await html('posts/hello-world/index.html');
-  assert.match(hello, /class="footnotes"/);
-  assert.match(hello, /type="checkbox".*disabled/);
-  assert.match(hello, /href="\/notes\/archive\/"/);
-  assert.match(await html('posts/a-love-letter-to-the-old-internet/index.html'), /<html lang="tr"/);
+  assert.match(post, /\/notes\/media\/fixture-infrastructure\/diagram\.png/);
+  assert.match(post, /width="8" height="4" loading="lazy"/);
+  const markdown = await html('posts/fixture-markdown/index.html');
+  assert.match(markdown, /class="footnotes"/);
+  assert.match(markdown, /type="checkbox".*disabled/);
+  assert.match(markdown, /href="\/notes\/archive\/"/);
+  assert.match(await html('posts/fixture-turkish/index.html'), /<html lang="tr"/);
   assert.match(await html('search/index.html'), /data-index="\/notes\/pagefind\/pagefind.js"/);
-  assert.match(await html('rss.xml'), /https:\/\/alice.github.io\/notes\/posts\/notes-on-linux-internals\//);
-  assert.match(await html('sitemap-0.xml'), /https:\/\/alice.github.io\/notes\/posts\/notes-on-linux-internals\//);
+  assert.match(await html('rss.xml'), /https:\/\/alice.github.io\/notes\/posts\/fixture-infrastructure\//);
+  assert.match(await html('sitemap-0.xml'), /https:\/\/alice.github.io\/notes\/posts\/fixture-infrastructure\//);
   assert.match(await html('robots.txt'), /https:\/\/alice.github.io\/notes\/sitemap.xml/);
-  assert.deepEqual(await readFile(join(dist, 'media/building-my-own-infrastructure/build-path.png')), png);
+  assert.deepEqual(await readFile(join(dist, 'media/fixture-infrastructure/diagram.png')), png);
   for (const name of ['.local-drafts', 'admin', 'CNAME', 'media/legacy-draft', 'posts/legacy-draft']) {
     assert.equal(await statIfExists(join(dist, name)), undefined, name);
   }
@@ -123,6 +123,18 @@ test('builds at a custom-domain root with the admin workspace removed', async (t
   assert.equal(await readFile(join(dist, 'CNAME'), 'utf8'), 'archive.example.test\n');
   const html = await readFile(join(dist, 'index.html'), 'utf8');
   assert.match(html, /rel="canonical" href="https:\/\/archive.example.test\/"/);
-  assert.match(html, /href="\/posts\/notes-on-linux-internals\//);
+  assert.match(html, /href="\/posts\/fixture-infrastructure\//);
   assert.doesNotMatch(html, /href="\/notes\//);
+});
+
+test('builds an empty archive when the last post has been removed from Git', async (t) => {
+  const { root } = await projectFixture(t);
+  await rm(join(root, 'content'), { recursive: true });
+  await rm(join(root, 'assets'), { recursive: true });
+  await exec('npm', ['run', 'build'], { cwd: root, timeout: 120_000, env: { ...process.env, ASTRO_TELEMETRY_DISABLED: '1' } });
+  const dist = join(root, 'apps/site/dist');
+  assert.match(await readFile(join(dist, 'index.html'), 'utf8'), /No matching entries/);
+  assert.match(await readFile(join(dist, 'search/en/index.html'), 'utf8'), /No published articles in English/);
+  assert.doesNotMatch(await readFile(join(dist, 'rss.xml'), 'utf8'), /<item>/);
+  assert.equal(await statIfExists(join(dist, 'posts')), undefined);
 });

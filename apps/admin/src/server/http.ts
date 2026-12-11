@@ -104,6 +104,10 @@ export async function createAdmin(root: string, port: number, ui?: string) {
     const { id, revision } = z.strictObject({ id: draftIdSchema, revision: revSchema }).parse(request.body);
     return publish.prepare(id, revision);
   });
+  app.post('/api/publish/prepare-delete', async ({ body }) => {
+    const { slug } = z.strictObject({ slug: slugSchema }).parse(body);
+    return publish.prepareDeletion(slug);
+  });
   app.post('/api/publish/confirm', async ({ body }) => publish.confirm(tokenInput.parse(body).token));
   app.post('/api/publish/retry', async ({ body }) => publish.retry(tokenInput.parse(body).token));
 

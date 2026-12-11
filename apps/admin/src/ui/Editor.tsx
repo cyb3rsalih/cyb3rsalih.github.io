@@ -5,6 +5,7 @@ import { api, errorMessage } from './api.ts';
 import type { Delivery, Draft, Review } from './api.ts';
 import { CodeEditor } from './CodeEditor.tsx';
 import { DeliveryStatus } from './DeliveryStatus.tsx';
+import { ReviewDialog } from './ReviewDialog.tsx';
 import type { EditorHandle } from './CodeEditor.tsx';
 
 type Mode = 'split' | 'edit' | 'preview';
@@ -19,24 +20,6 @@ function fields(raw: string) {
   } catch {
     return undefined;
   }
-}
-
-function ReviewDialog({ review, running, onCancel, onConfirm }: {
-  review: Review; running: boolean; onCancel: () => void; onConfirm: () => void;
-}) {
-  const dialog = useRef<HTMLDialogElement>(null);
-  useEffect(() => { dialog.current?.showModal(); }, []);
-  return <dialog ref={dialog} className="review" aria-labelledby="review-title" onCancel={(event) => { event.preventDefault(); if (!running) onCancel(); }}>
-    <h2 id="review-title">Review and publish</h2>
-    <p>Content validation, site checks and static build passed.</p>
-    <p><code>{review.message}</code></p>
-    <ul>{review.paths.map((path) => <li key={path}>{path}</li>)}</ul>
-    <pre tabIndex={0} aria-label="Proposed Git diff">{review.diff}</pre>
-    <div className="actions">
-      <button type="button" onClick={onCancel} disabled={running} autoFocus>Cancel</button>
-      <button type="button" className="primary" onClick={onConfirm} disabled={running}>{running ? 'Publishing…' : 'Commit and push'}</button>
-    </div>
-  </dialog>;
 }
 
 export default function Editor({ draft, categories, onExit }: Props) {
