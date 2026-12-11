@@ -1,0 +1,9 @@
+---
+import Base from '../layouts/Base.astro';
+import { siteConfig } from '../../../../site.config.ts';
+import '../../../../shared/article.css';
+---
+<Base title="Now">
+  <header class="page-heading"><p class="prompt">$ cat now.txt</p><h1>Now</h1></header>
+  <div class="prose"><p>{siteConfig.now}</p></div>
+</Base>

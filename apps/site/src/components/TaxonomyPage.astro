@@ -1,0 +1,16 @@
+---
+import Base from '../layouts/Base.astro';
+import Directory from './Directory.astro';
+import Pagination from './Pagination.astro';
+import { link, taxPath, type ListingPage, type Taxonomy } from '../lib/site.ts';
+interface Props { type: Taxonomy; label: string; slug: string; page: ListingPage }
+const { type, label, slug, page } = Astro.props;
+---
+<Base title={page.current > 1 ? `${label} · Page ${page.current}` : label} active={type === 'tag' ? 'tags' : undefined}>
+  <header class="page-heading">
+    <p class="prompt"><a href={link(taxPath(type))}>{type === 'tag' ? 'tags' : 'categories'}</a> / {slug}/</p>
+    <h1>{type === 'tag' ? '#' : ''}{label}</h1>
+  </header>
+  <Directory posts={page.entries} start={page.start} total={page.total} />
+  <Pagination page={page} />
+</Base>

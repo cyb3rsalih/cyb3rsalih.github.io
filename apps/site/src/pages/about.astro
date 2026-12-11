@@ -1,0 +1,14 @@
+---
+import Base from '../layouts/Base.astro';
+import { siteConfig } from '../../../../site.config.ts';
+import { link } from '../lib/site.ts';
+import '../../../../shared/article.css';
+---
+<Base title="About" active="about">
+  <header class="page-heading"><p class="prompt">$ whoami</p><h1>About</h1></header>
+  <div class="prose">
+    <p>{siteConfig.about}</p>
+    <p>Read the <a href={link('archive/')}>archive</a>, see what is current on the <a href={link('now/')}>now page</a>, or subscribe over <a href={link('rss.xml')}>RSS</a>.</p>
+    {siteConfig.socials.length > 0 && <ul>{siteConfig.socials.map(({label, url}) => <li><a href={url}>{label}</a></li>)}</ul>}
+  </div>
+</Base>

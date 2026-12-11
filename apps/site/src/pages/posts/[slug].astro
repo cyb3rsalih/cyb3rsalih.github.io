@@ -1,0 +1,67 @@
+---
+import type { GetStaticPaths } from 'astro';
+import { render } from 'astro:content';
+import Base from '../../layouts/Base.astro';
+import { link, postLink, publicPosts, taxPath, type Post } from '../../lib/site.ts';
+import { siteConfig } from '../../../../../site.config.ts';
+import { formatDate, slugify, wordStats } from '../../../../../shared/content.ts';
+import { inspectBody } from '../../../../../shared/articles.ts';
+import '../../../../../shared/article.css';
+
+export const getStaticPaths: GetStaticPaths = async () => {
+  const posts = await publicPosts();
+  return posts.map((post, index) => ({
+    params: { slug: post.data.slug },
+    props: { post, older: posts[index + 1], newer: posts[index - 1] },
+  }));
+};
+interface Props { post: Post; older?: Post; newer?: Post }
+const { post, older, newer } = Astro.props;
+const { title, description, date, updatedAt, category, tags, language, slug } = post.data;
+const { Content, headings } = await render(post);
+const toc = headings.filter(({ depth }) => depth >= 2 && depth <= 4);
+const { minutes } = wordStats(post.body ?? '', language);
+const [firstImage] = inspectBody(post.body ?? '', slug);
+const ogImage = firstImage ? link(`media/${slug}/${firstImage}`) : undefined;
+const source = siteConfig.repository ? `${siteConfig.repository.replace(/\/$/, '')}/blob/${siteConfig.branch}/content/posts/${slug}.md` : undefined;
+const tr = language === 'tr';
+---
+<Base title={title} description={description} image={ogImage} article language={language}>
+  <article class="article" data-pagefind-body>
+    <header class="page-heading article-heading">
+      <p class="prompt" data-pagefind-ignore><a href={link('archive/')}>archive</a> / <a href={link(taxPath('category', slugify(category)))}>{category}</a> /</p>
+      <h1 data-pagefind-meta="title">{title}</h1>
+      <p class="lede" data-pagefind-meta="description">{description}</p>
+      <dl class="article-meta" data-pagefind-ignore>
+        <div><dt>{tr ? 'Yayın' : 'Published'}</dt><dd><time datetime={date}>{formatDate(date)}</time></dd></div>
+        {updatedAt && <div><dt>{tr ? 'Güncelleme' : 'Updated'}</dt><dd><time datetime={updatedAt}>{formatDate(updatedAt)}</time></dd></div>}
+        <div><dt>{tr ? 'Okuma' : 'Reading time'}</dt><dd>{minutes} {tr ? 'dk' : 'min'}</dd></div>
+      </dl>
+      {tags.length > 0 && <ul class="article-tags" aria-label={tr ? 'Etiketler' : 'Tags'}>{tags.map((tag) => <li><a href={link(taxPath('tag', slugify(tag)))}>#{tag}</a></li>)}</ul>}
+    </header>
+    {toc.length > 0 && <nav class="toc" aria-labelledby="toc-title" data-pagefind-ignore><h2 id="toc-title">{tr ? 'İçindekiler' : 'Contents'}</h2><ol>{toc.map((entry) => <li class={`toc-depth-${entry.depth}`}><a href={`#${entry.slug}`}>{entry.text}</a></li>)}</ol></nav>}
+    <div class="prose"><Content /></div>
+    {source && <p data-pagefind-ignore><a href={source}>{tr ? 'GitHub kaynağı' : 'View source on GitHub'}</a></p>}
+  </article>
+  {(older || newer) && <nav class="neighbors" aria-label={tr ? 'Komşu yazılar' : 'Adjacent articles'}>
+    {older && <a href={postLink(older)} rel="prev"><span>← {tr ? 'Önceki' : 'Older'}</span>{older.data.title}</a>}
+    {newer && <a href={postLink(newer)} rel="next"><span>{tr ? 'Sonraki' : 'Newer'} →</span>{newer.data.title}</a>}
+  </nav>}
+</Base>
+<script>
+  for (const button of document.querySelectorAll<HTMLButtonElement>('button[data-copy]')) {
+    if (!navigator.clipboard) continue;
+    button.hidden = false;
+    button.addEventListener('click', async () => {
+      const text = button.closest('.code-frame')?.querySelector('code')?.textContent;
+      if (text == null) return;
+      try {
+        await navigator.clipboard.writeText(text);
+        button.textContent = 'Copied';
+      } catch {
+        button.textContent = 'Copy failed';
+      }
+      window.setTimeout(() => { button.textContent = 'Copy'; }, 1800);
+    });
+  }
+</script>

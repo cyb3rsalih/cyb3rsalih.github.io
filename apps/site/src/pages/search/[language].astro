@@ -1,0 +1,7 @@
+---
+import type { GetStaticPaths } from 'astro';
+import SearchPage from '../../components/SearchPage.astro';
+export const getStaticPaths: GetStaticPaths = () => (['en', 'tr'] as const).map((language) => ({ params: { language }, props: { language } }));
+interface Props { language: 'en' | 'tr' }
+---
+<SearchPage language={Astro.props.language} />

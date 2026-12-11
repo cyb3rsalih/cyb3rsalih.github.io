@@ -1,0 +1,23 @@
+.prose { max-inline-size: 76ch; font-size: 0.984rem; line-height: 1.82; overflow-wrap: anywhere; }
+.prose :where(h1,h2,h3,h4,h5,h6) { color: var(--bright); line-height: 1.35; text-wrap: balance; scroll-margin-top: 1.5rem; }
+.prose h2 { margin-block: 2.2em .6em; font-size: 1.38em; border-bottom: 1px dotted var(--border-strong); padding-bottom: .4em; }
+.prose h3 { margin-block: 1.65em .5em; font-size: 1.15em; }
+.prose strong { color: #dce7d6; }
+.prose img { max-inline-size: 100%; block-size: auto; display: block; border: 1px solid var(--border); }
+.prose blockquote { margin-inline: 0; margin-block: 1.6rem; padding: .1rem 1rem; border-left: 2px solid var(--green); background: var(--surface); }
+.prose hr { border: 0; border-top: 1px dotted var(--border-strong); margin-block: 2rem; }
+.prose code { font-family: var(--mono); font-size: .92em; }
+.prose :not(pre) > code { background: var(--surface-raised); color: var(--bright); padding: .12em .28em; }
+.prose pre { max-width: 100%; overflow: auto; padding: 1rem; margin: 0; line-height: 1.55; tab-size: 2; }
+.prose .code-frame, .prose > pre { margin-block: 1.4rem; border: 1px solid var(--border); }
+.prose .code-tools { display: flex; align-items: center; justify-content: space-between; gap: 1rem; min-height: 2.25rem; border-bottom: 1px solid var(--border); background: var(--surface); padding: .25rem .65rem; color: var(--muted); font-size: .76rem; line-height: 1.3; }
+.prose .code-tools button { padding: .22rem .44rem; }
+.prose .table-scroll { overflow-x: auto; margin-block: 1.4rem; }
+.prose table { border-collapse: collapse; min-width: 60%; font-size: .9em; }
+.prose th, .prose td { border: 1px solid var(--border); padding: .45em .75em; text-align: left; }
+.prose th { color: var(--bright); background: var(--surface); }
+.prose ul, .prose ol { padding-inline-start: 1.65em; }
+.prose .task-list-item { list-style: none; }
+.prose .footnotes { margin-top: 2rem; color: var(--muted); }
+
+.prose td code { white-space: nowrap; }

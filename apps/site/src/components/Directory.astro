@@ -1,0 +1,23 @@
+---
+import { formatDate, slugify } from '../../../../shared/content.ts';
+import { link, postLink, taxPath, type Post } from '../lib/site.ts';
+interface Props { posts: Post[]; start?: number; total?: number; caption?: string; oldest?: boolean }
+const { posts, start = 0, total = posts.length, caption = 'Articles', oldest = false } = Astro.props;
+---
+<div class="directory">
+  <table aria-label={caption}>
+    <thead><tr><th scope="col">ID</th><th scope="col">Date</th><th scope="col">Title</th><th scope="col">Category</th><th scope="col">Tags</th></tr></thead>
+    <tbody>
+      {posts.map((post, index) => (
+        <tr>
+          <td class="file-id">{String(oldest ? start + index + 1 : total - start - index).padStart(3, '0')}</td>
+          <td class="file-date"><time datetime={post.data.date}>{formatDate(post.data.date)}</time></td>
+          <td class="file-title"><a href={postLink(post)} lang={post.data.language}>{post.data.title}</a></td>
+          <td class="file-category"><a href={link(taxPath('category', slugify(post.data.category)))}>{post.data.category}</a></td>
+          <td class="file-tags">{post.data.tags.map((tag) => <a href={link(taxPath('tag', slugify(tag)))}><span aria-hidden="true">#</span>{tag}</a>)}</td>
+        </tr>
+      ))}
+    </tbody>
+  </table>
+  {!posts.length && <p class="empty">No matching entries.</p>}
+</div>

@@ -1,0 +1,9 @@
+---
+import Base from '../layouts/Base.astro';
+import { link } from '../lib/site.ts';
+---
+<Base title="404" noIndex>
+  <header class="page-heading"><p class="prompt warning">[ ENOENT ]</p><h1>File not found</h1></header>
+  <p>This path is missing from the archive.</p>
+  <p><a href={link()}>← Back to directory index</a> · <a href={link('search/')}>Search posts</a></p>
+</Base>

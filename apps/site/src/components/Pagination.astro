@@ -1,0 +1,17 @@
+---
+import { type ListingPage } from '../lib/site.ts';
+interface Props { page: ListingPage; shown?: number }
+const { page, shown = page.entries.length } = Astro.props;
+---
+<div class="listing-status">
+  <span><span class="terminal-accent" aria-hidden="true">■</span> {page.count > 1
+    ? `${page.start + 1}–${page.start + shown} of ${page.total} entries`
+    : `${page.total} ${page.total === 1 ? 'entry' : 'entries'} found`}</span>
+  {page.count > 1 ? (
+    <nav aria-label="Pagination">
+      {page.prev && <a rel="prev" href={page.prev}>← Previous</a>}
+      <span>Page {page.current} / {page.count}</span>
+      {page.next && <a rel="next" href={page.next}>Next →</a>}
+    </nav>
+  ) : <span class="eof" aria-hidden="true">-- EOF --</span>}
+</div>

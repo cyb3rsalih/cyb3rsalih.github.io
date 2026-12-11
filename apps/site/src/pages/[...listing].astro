@@ -1,0 +1,53 @@
+---
+import type { GetStaticPaths } from 'astro';
+import Base from '../layouts/Base.astro';
+import Directory from '../components/Directory.astro';
+import Pagination from '../components/Pagination.astro';
+import { link, publicPosts, taxonomyItems, taxPath, windows, type ListingPage } from '../lib/site.ts';
+import { siteConfig } from '../../../../site.config.ts';
+
+export const getStaticPaths: GetStaticPaths = async () => {
+  const posts = await publicPosts();
+  const categories = taxonomyItems(posts, 'category');
+  const pages = [...windows(posts), ...windows(posts, 'order/oldest/', 'oldest')];
+  return pages.map((page) => ({ params: { listing: page.path.replace(/\/$/, '') || undefined }, props: { page, categories } }));
+};
+interface Props { page: ListingPage; categories: ReturnType<typeof taxonomyItems> }
+const { page, categories } = Astro.props;
+---
+<Base active="home" title={page.current > 1 ? `Archive index · Page ${page.current}` : undefined}>
+  <section class="archive-intro">
+    <div>
+      <p class="prompt"><span>{siteConfig.nickname}@{siteConfig.hostname}</span>:~<b>$</b> ls {page.order === 'oldest' ? '-ltr' : '-lt'} ./posts/</p>
+      <h1>Directory index<span aria-hidden="true">_</span></h1>
+      <p class="lede">{siteConfig.description}</p>
+    </div>
+    <pre class="ascii" aria-hidden="true">  .--------------.
+  | .----------. |
+  | |  &gt;_      | |
+  | '----------' |
+  '------┬-------'
+     ____┴____
+    /__________\</pre>
+  </section>
+
+  <section class="listing" aria-labelledby="listing-title">
+    <div class="listing-bar">
+      <h2 id="listing-title"><span aria-hidden="true">/</span> posts/</h2>
+      <a class="sort" href={link(page.order === 'newest' ? 'order/oldest/' : '')} aria-label={`${page.order === 'newest' ? 'Newest first. Sort oldest first' : 'Oldest first. Sort newest first'}`}><span aria-hidden="true">{page.order === 'newest' ? '↓' : '↑'}</span> {page.order === 'newest' ? 'Newest first' : 'Oldest first'}</a>
+    </div>
+    <div class="listing-controls">
+      <nav class="filters" aria-label="Category filters">
+        <a class="filter" href={link()} aria-current="page">All</a>
+        {categories.map(({ label, slug }) => <a class="filter" href={link(taxPath('category', slug))}>{label}</a>)}
+      </nav>
+      <form class="search-inline" action={link('search/')} role="search">
+        <label class="sr-only" for="home-search">Search posts</label>
+        <input type="search" id="home-search" name="q" placeholder="Search posts…" required maxlength="120" />
+        <button aria-label="Submit search"><span aria-hidden="true">↵</span></button>
+      </form>
+    </div>
+    <Directory posts={page.entries} start={page.start} total={page.total} oldest={page.order === 'oldest'} />
+    <Pagination page={page} />
+  </section>
+</Base>

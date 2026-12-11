@@ -1,0 +1,18 @@
+---
+import Base from '../../layouts/Base.astro';
+import Directory from '../../components/Directory.astro';
+import { publicPosts } from '../../lib/site.ts';
+const posts = await publicPosts();
+const years = Object.entries(Object.groupBy(posts, ({ data }) => data.date.slice(0, 4))).sort(([a], [b]) => b.localeCompare(a));
+let start = 0;
+---
+<Base active="archive" title="Archive">
+  <header class="page-heading"><p class="prompt">$ ls ./archive/</p><h1>Archive by year</h1></header>
+  {years.map(([year, entries]) => {
+    if (!entries) return null;
+    const offset = start;
+    start += entries.length;
+    return <section class="year" aria-labelledby={`year-${year}`}><h2 id={`year-${year}`}>{year}/</h2><Directory posts={entries} start={offset} total={posts.length} caption={`Articles from ${year}`} /></section>;
+  })}
+  {!years.length && <p class="muted">The archive is empty.</p>}
+</Base>

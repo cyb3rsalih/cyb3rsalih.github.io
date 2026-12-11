@@ -1,0 +1,19 @@
+---
+import type { GetStaticPaths } from 'astro';
+import TaxonomyPage from '../../components/TaxonomyPage.astro';
+import { publicPosts, taxPath, taxonomyItems, windows, type ListingPage } from '../../lib/site.ts';
+
+const type = 'tag' as const;
+export const getStaticPaths: GetStaticPaths = async () => {
+  const type = 'tag' as const;
+  return taxonomyItems(await publicPosts(), type).flatMap(({ label, slug, posts }) => {
+    const firstPath = taxPath(type, slug);
+    return windows(posts, firstPath).map((page) => ({
+      params: { listing: page.path.split('/').slice(1).filter(Boolean).join('/') },
+      props: { label, slug, page },
+    }));
+  });
+};
+interface Props { label: string; slug: string; page: ListingPage }
+---
+<TaxonomyPage type={type} {...Astro.props} />

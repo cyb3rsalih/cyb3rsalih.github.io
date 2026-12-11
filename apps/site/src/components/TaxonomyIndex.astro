@@ -1,0 +1,20 @@
+---
+import Base from '../layouts/Base.astro';
+import { link, publicPosts, taxonomyItems, taxPath, type Taxonomy } from '../lib/site.ts';
+interface Props { type: Taxonomy }
+const { type } = Astro.props;
+const groups = taxonomyItems(await publicPosts(), type);
+const title = type === 'category' ? 'Categories' : 'Tags';
+---
+<Base title={title} active={type === 'tag' ? 'tags' : undefined}>
+  <header class="page-heading">
+    <p class="prompt">$ ls ./{type === 'tag' ? 'tags' : 'categories'}/</p>
+    <h1>{title}</h1>
+  </header>
+  <ul class="group-index">
+    {groups.map(({ slug, label, posts }) => (
+      <li><a href={link(taxPath(type, slug))}><span aria-hidden="true">{type === 'tag' ? '#' : './'}</span>{label}</a><span>{posts.length} {posts.length === 1 ? 'entry' : 'entries'}</span></li>
+    ))}
+  </ul>
+  {!groups.length && <p class="muted">No entries.</p>}
+</Base>

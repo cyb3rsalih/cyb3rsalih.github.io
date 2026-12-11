@@ -1,0 +1,61 @@
+---
+import '@fontsource/ibm-plex-mono/latin-400.css';
+import '@fontsource/ibm-plex-mono/latin-500.css';
+import '@fontsource/ibm-plex-mono/latin-600.css';
+import '@fontsource/ibm-plex-mono/latin-ext-400.css';
+import '@fontsource/ibm-plex-mono/latin-ext-600.css';
+import '../../../../shared/theme.css';
+import '../styles/site.css';
+import { siteConfig } from '../../../../site.config.ts';
+import { link } from '../lib/site.ts';
+interface Props {
+  title?: string; description?: string; active?: string; language?: string;
+  article?: boolean; image?: string; noIndex?: boolean;
+}
+const { title, description = siteConfig.description, active, language = siteConfig.language, article, image, noIndex } = Astro.props;
+const pageTitle = title ? `${title} · ${siteConfig.name}` : `${siteConfig.name} · Technical archive`;
+const canonical = new URL(Astro.url.pathname, Astro.site);
+const navigation = [['home', '', 'Home'], ['archive', 'archive/', 'Archive'], ['tags', 'tags/', 'Tags'], ['about', 'about/', 'About'], ['rss', 'rss.xml', 'RSS']];
+---
+<!doctype html>
+<html lang={language}>
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>{pageTitle}</title>
+    <meta name="description" content={description} />
+    <meta name="theme-color" content="#080b08" />
+    {noIndex && <meta name="robots" content="noindex,follow" />}
+    <link rel="canonical" href={canonical} />
+    <link rel="icon" href={link('terminal.svg')} type="image/svg+xml" />
+    <link rel="alternate" type="application/rss+xml" title={siteConfig.name} href={link('rss.xml')} />
+    <meta property="og:title" content={pageTitle} />
+    <meta property="og:description" content={description} />
+    <meta property="og:url" content={canonical} />
+    <meta property="og:site_name" content={siteConfig.name} />
+    <meta property="og:type" content={article ? 'article' : 'website'} />
+    {image && <meta property="og:image" content={new URL(image, Astro.site)} />}
+  </head>
+  <body>
+    <a class="skip" href="#main">Skip to content</a>
+    <header class="site-header" data-pagefind-ignore>
+      <div class="shell mast">
+        <a class="wordmark" href={link()} aria-label={`${siteConfig.name} home`}>
+          <span class="wordmark-icon" aria-hidden="true">&gt;_</span><span>{siteConfig.name}</span>
+        </a>
+        <nav aria-label="Main navigation">
+          {navigation.map(([key, path, label]) => <a href={link(path)} aria-current={active === key ? 'page' : undefined}>{label}</a>)}
+        </nav>
+        <a class="mast-search" href={link('search/')} aria-current={active === 'search' ? 'page' : undefined}><span aria-hidden="true">⌕</span> Search</a>
+      </div>
+    </header>
+    <main id="main" class="shell" tabindex="-1"><slot /></main>
+    <footer class="site-footer shell" data-pagefind-ignore>
+      <div><span class="terminal-accent" aria-hidden="true">■</span> <span>{siteConfig.name}</span> <span aria-hidden="true">/</span> <span class="muted">Technical archive</span></div>
+      <nav aria-label="More links">
+        <a href={link('categories/')}>Categories</a><a href={link('now/')}>Now</a><a href={link('rss.xml')}>RSS</a>
+        {siteConfig.socials.map(({ label, url }) => <a href={url}>{label}</a>)}
+      </nav>
+    </footer>
+  </body>
+</html>

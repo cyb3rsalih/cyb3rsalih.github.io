@@ -1,0 +1,97 @@
+---
+import Base from '../layouts/Base.astro';
+import { link } from '../lib/site.ts';
+interface Props { language: 'en' | 'tr' }
+const { language } = Astro.props;
+const text = language === 'tr'
+  ? { title: 'Arşivde ara', terms: 'Arama terimleri', example: 'ör. arşiv', button: 'Ara' }
+  : { title: 'Search the archive', terms: 'Search terms', example: 'e.g. Linux', button: 'Search' };
+---
+<Base title={text.title} active="search" language={language} noIndex>
+  <header class="page-heading"><p class="prompt">$ grep ./posts/</p><h1>{text.title}</h1></header>
+  <nav class="filters search-languages" aria-label="Search language">
+    <a class="filter" href={link('search/en/')} data-search-language aria-current={language === 'en' ? 'page' : undefined}>English</a>
+    <a class="filter" href={link('search/tr/')} data-search-language lang="tr" aria-current={language === 'tr' ? 'page' : undefined}>Türkçe</a>
+  </nav>
+  <form class="search-page" role="search" data-index={link('pagefind/pagefind.js')} data-base={link()}>
+    <label for="query">{text.terms}</label>
+    <div><input type="search" id="query" name="q" required maxlength="120" placeholder={text.example} /><button>{text.button}</button></div>
+  </form>
+  <p id="search-status" class="muted" role="status"></p>
+  <ol id="search-results" class="search-results"></ol>
+  <noscript><p>Full-text search needs JavaScript. <a href={link('archive/')}>Browse the archive</a>.</p></noscript>
+</Base>
+<script>
+  type SearchResult = { url: string; excerpt: string; meta: { title?: string; description?: string } };
+  type Pagefind = { options: (options: { baseUrl: string }) => Promise<void>; search: (query: string) => Promise<{ results: { data: () => Promise<SearchResult> }[] }> };
+  const form = document.querySelector<HTMLFormElement>('.search-page')!;
+  const input = document.querySelector<HTMLInputElement>('#query')!;
+  const status = document.querySelector<HTMLElement>('#search-status')!;
+  const list = document.querySelector<HTMLOListElement>('#search-results')!;
+  const base = form.dataset.base!;
+  let engine: Promise<Pagefind> | undefined;
+  let generation = 0;
+  const tr = document.documentElement.lang === 'tr';
+
+  async function run() {
+    const query = input.value.trim();
+    const version = ++generation;
+    list.replaceChildren();
+    status.textContent = query ? (tr ? 'Aranıyor…' : 'Searching…') : '';
+    for (const anchor of document.querySelectorAll<HTMLAnchorElement>('[data-search-language]')) {
+      const url = new URL(anchor.href);
+      if (query) url.searchParams.set('q', query);
+      else url.searchParams.delete('q');
+      anchor.href = url.href;
+    }
+    if (!query) return;
+    try {
+      engine ??= import(/* @vite-ignore */ form.dataset.index!).then(async (module: Pagefind) => {
+        await module.options({ baseUrl: base });
+        return module;
+      }).catch((error) => { engine = undefined; throw error; });
+      const { results } = await (await engine).search(query);
+      const items = await Promise.all(results.slice(0, 50).map((result) => result.data()));
+      if (version !== generation) return;
+      status.textContent = tr ? `${results.length} sonuç bulundu.` : results.length > items.length
+        ? `Showing ${items.length} of ${results.length} matches.`
+        : `${results.length} ${results.length === 1 ? 'entry' : 'entries'} found.`;
+      for (const { url, excerpt, meta } of items) {
+        const target = new URL(url, location.origin);
+        if (target.origin !== location.origin || !target.pathname.startsWith(`${base}posts/`)) continue;
+        const item = document.createElement('li');
+        const title = document.createElement('a');
+        const detail = document.createElement('p');
+        title.href = target.href;
+        title.textContent = meta.title ?? target.pathname;
+        // Use the index's text and highlight only its <mark> elements.
+        const parsed = new DOMParser().parseFromString(excerpt, 'text/html');
+        for (const node of parsed.body.childNodes) {
+          if (node instanceof HTMLElement && node.tagName === 'MARK') {
+            const mark = document.createElement('mark');
+            mark.textContent = node.textContent;
+            detail.append(mark);
+          } else detail.append(document.createTextNode(node.textContent ?? ''));
+        }
+        item.append(title, detail);
+        list.append(item);
+      }
+    } catch {
+      if (version === generation) status.textContent = tr ? 'Arama indeksi kullanılamıyor.' : 'Search index unavailable. Use npm run build and npm run preview to test full-text search locally.';
+    }
+  }
+
+  function useLocation() {
+    input.value = (new URLSearchParams(location.search).get('q') ?? '').slice(0, 120);
+    void run();
+  }
+  form.addEventListener('submit', (event) => {
+    event.preventDefault();
+    const url = new URL(location.href);
+    url.searchParams.set('q', input.value.trim());
+    history.pushState(null, '', url);
+    void run();
+  });
+  addEventListener('popstate', useLocation);
+  useLocation();
+</script>
