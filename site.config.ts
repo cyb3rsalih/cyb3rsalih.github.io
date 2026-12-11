@@ -1,8 +1,8 @@
 export const siteConfig = {
-  name: '/dev/null',
-  nickname: 'operator',
+  name: 'Mehmet Salih Bindak',
+  nickname: 'cyb3rsalih',
   hostname: 'devnull',
-  description: 'An independent archive of technical notes and old internet culture.',
+  description: 'My personal website and blog.',
   domain: 'https://cyb3rsalih.github.io',
   basePath: '/',
   customDomain: '',
