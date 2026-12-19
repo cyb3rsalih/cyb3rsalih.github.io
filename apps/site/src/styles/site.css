@@ -68,14 +68,16 @@ h1 span { color: var(--green); }
 .muted { color: var(--muted); }
 .warning { color: var(--warning); }
 .page-heading { margin-bottom: 2rem; }
+.article, .neighbors { max-inline-size: 46rem; }
 .article-heading { border-bottom: 1px dotted var(--border-strong); padding-bottom: 1.35rem; }
-.article h1 { max-width: 25ch; }
+.article .lede { max-inline-size: 80ch; }
+.article .prose { max-inline-size: none; }
 .article-meta { display: flex; flex-wrap: wrap; gap: .3rem 1.6rem; font-size: .8rem; margin-block: 1.15rem .65rem; }
 .article-meta div { display: flex; gap: .55rem; }
 .article-meta dt { color: var(--muted); }
 .article-meta dd { margin: 0; }
 .article-tags { display: flex; flex-wrap: wrap; gap: .3rem .8rem; list-style: none; padding: 0; margin: 0; font-size: .77rem; }
-.toc { max-width: 76ch; padding: .65rem 1rem; margin-bottom: 1.8rem; border: 1px solid var(--border); background: var(--surface); font-size: .83rem; }
+.toc { padding: .65rem 1rem; margin-bottom: 1.8rem; border: 1px solid var(--border); background: var(--surface); font-size: .83rem; }
 .toc h2 { margin: .25rem 0; font-size: .84rem; }
 .toc ol { padding-left: 1.4rem; margin: .45rem 0; }
 .toc-depth-3 { margin-left: 1rem; }
