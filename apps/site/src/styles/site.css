@@ -68,9 +68,10 @@ h1 span { color: var(--green); }
 .muted { color: var(--muted); }
 .warning { color: var(--warning); }
 .page-heading { margin-bottom: 2rem; }
-.article, .neighbors { max-inline-size: 46rem; }
+.article, .neighbors { max-inline-size: 54rem; margin-inline: auto; }
 .article-heading { border-bottom: 1px dotted var(--border-strong); padding-bottom: 1.35rem; }
-.article .lede { max-inline-size: 80ch; }
+.article h1 { text-wrap: balance; }
+.article .lede { max-inline-size: 96ch; }
 .article .prose { max-inline-size: none; }
 .article-meta { display: flex; flex-wrap: wrap; gap: .3rem 1.6rem; font-size: .8rem; margin-block: 1.15rem .65rem; }
 .article-meta div { display: flex; gap: .55rem; }
