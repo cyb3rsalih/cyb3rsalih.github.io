@@ -1,12 +1,11 @@
 import { forwardRef, useEffect, useImperativeHandle, useRef } from 'react';
 import { basicSetup } from 'codemirror';
 import { EditorState } from '@codemirror/state';
-import { EditorView } from '@codemirror/view';
+import { EditorView, keymap, placeholder } from '@codemirror/view';
 import { markdown } from '@codemirror/lang-markdown';
 import { HighlightStyle, syntaxHighlighting } from '@codemirror/language';
 import { tags } from '@lezer/highlight';
 import { indentWithTab } from '@codemirror/commands';
-import { keymap } from '@codemirror/view';
 
 const theme = EditorView.theme({
   '&': { height: '100%', minHeight: '24rem', backgroundColor: '#080b08', color: '#b2c3ad', fontSize: '0.92rem' },
@@ -32,7 +31,7 @@ const markdownHighlight = syntaxHighlighting(HighlightStyle.define([
 
 export type EditorHandle = { insert: (before: string, after?: string, sample?: string) => void; select: () => void };
 
-interface Props { value: string; onChange: (value: string) => void; onImage: (file: File) => void; onSave: () => void }
+interface Props { value: string; placeholder: string; onChange: (value: string) => void; onImage: (file: File) => void; onSave: () => void }
 
 export const CodeEditor = forwardRef<EditorHandle, Props>(function CodeEditor(props, ref) {
   const container = useRef<HTMLDivElement>(null);
@@ -54,7 +53,7 @@ export const CodeEditor = forwardRef<EditorHandle, Props>(function CodeEditor(pr
       state: EditorState.create({
         doc: callbacks.current.value,
         extensions: [
-          basicSetup, markdown(), theme, markdownHighlight, EditorView.lineWrapping,
+          basicSetup, markdown(), theme, markdownHighlight, EditorView.lineWrapping, placeholder(callbacks.current.placeholder),
           EditorView.contentAttributes.of({ 'aria-label': 'Markdown editor' }),
           keymap.of([{ key: 'Mod-s', run: () => { callbacks.current.onSave(); return true; } }, indentWithTab]),
           EditorView.updateListener.of((update) => {

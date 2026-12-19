@@ -5,8 +5,8 @@ import staticFiles from '@fastify/static';
 import { z } from 'zod';
 import { articleLimit, imageLimit, imageMime, slugSchema } from '../../../../shared/content.ts';
 import { readPublicPosts } from '../../../../shared/articles.ts';
-import { createDraft, draftIdSchema, draftImage, listDrafts, putImage, readDraft, writeDraft } from './drafts.ts';
-import { gitStatus, remoteInfo } from './git.ts';
+import { createDraft, draftIdSchema, draftImage, listDrafts, putImage, readDraft, trashDraft, writeDraft } from './drafts.ts';
+import { gitStatus, optionalGit, remoteInfo } from './git.ts';
 import { previewMarkdown } from './preview.ts';
 import { publishing } from './publish.ts';
 
@@ -22,6 +22,7 @@ export async function createAdmin(root: string, port: number, ui?: string) {
   const csrf = randomBytes(32).toString('hex');
   const publish = publishing(root);
   const writing = new Set<string>();
+  const uploading = new Set<string>();
 
   app.addHook('onRequest', async (request, reply) => {
     reply.headers({
@@ -56,9 +57,14 @@ export async function createAdmin(root: string, port: number, ui?: string) {
 
   app.get('/api/session', async () => ({ csrf }));
   app.get('/api/dashboard', async () => {
-    const [posts, drafts, git] = await Promise.all([readPublicPosts(root), listDrafts(root), gitStatus(root)]);
-    const published = posts.filter(({ data }) => !data.draft).map(({ data, modified }) => ({ ...data, modified }));
-    return { published, drafts, git };
+    const [posts, drafts, git, pending, files] = await Promise.all([
+      readPublicPosts(root), listDrafts(root), gitStatus(root), publish.pending(),
+      optionalGit(root, ['ls-files', '-z', '--', 'content/posts']),
+    ]);
+    const tracked = new Set(files.split('\0'));
+    const published = posts.filter(({ data }) => !data.draft)
+      .map(({ data, modified, filename }) => ({ ...data, modified, tracked: tracked.has(`content/posts/${filename}`) }));
+    return { published, drafts, git, pending };
   });
   app.get('/api/remote', async () => {
     const [status, remote] = await Promise.all([gitStatus(root), remoteInfo(root)]);
@@ -81,6 +87,15 @@ export async function createAdmin(root: string, port: number, ui?: string) {
     try { return await writeDraft(root, id, raw, revision); }
     finally { writing.delete(id); }
   });
+  app.delete('/api/drafts/:id', async (request) => {
+    const { id } = draftParams.parse(request.params);
+    const { revision } = z.strictObject({ revision: revSchema }).parse(request.body);
+    if (writing.has(id) || uploading.has(id)) throw new Error('This draft is being saved. Try again in a moment.');
+    writing.add(id);
+    try { await trashDraft(root, id, revision); }
+    finally { writing.delete(id); }
+    return { trashed: true };
+  });
   app.post('/api/drafts/:id/preview', async (request) => {
     const { id } = draftParams.parse(request.params);
     const { raw } = z.strictObject({ raw: rawSchema }).parse(request.body);
@@ -91,8 +106,12 @@ export async function createAdmin(root: string, port: number, ui?: string) {
     const { id } = draftParams.parse(request.params);
     if (!Buffer.isBuffer(request.body)) throw new Error('Expected a PNG, JPEG or WebP image.');
     const fileHeader = z.string().max(512).parse(request.headers['x-file-name']);
-    const name = await putImage(root, id, request.body, request.headers['content-type'] ?? '', decodeURIComponent(fileHeader));
-    return { name };
+    if (uploading.has(id)) throw new Error('An image is already uploading. Try again in a moment.');
+    uploading.add(id);
+    try {
+      const name = await putImage(root, id, request.body, request.headers['content-type'] ?? '', decodeURIComponent(fileHeader));
+      return { name };
+    } finally { uploading.delete(id); }
   });
   app.get('/api/drafts/:id/images/:slug/:file', async (request, reply) => {
     const { id, slug, file } = z.object({ id: draftIdSchema, slug: slugSchema, file: z.string() }).parse(request.params);

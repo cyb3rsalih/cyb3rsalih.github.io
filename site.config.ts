@@ -12,7 +12,7 @@ export const siteConfig = {
   pageSize: 10,
   socials: [] as { label: string; url: string }[],
   about: 'A personal technical archive for writing about systems, infrastructure, software, and the old internet.',
-  now: 'This archive currently contains five demo articles that exercise the publishing system.',
+  now: 'My Medium posts are now part of this archive.',
 } as const;
 
 export function deployment(env = process.env) {

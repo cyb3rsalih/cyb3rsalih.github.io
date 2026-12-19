@@ -1,13 +1,14 @@
 import { randomUUID } from 'node:crypto';
-import { mkdtemp, mkdir, readFile, realpath, rm, symlink, unlink } from 'node:fs/promises';
+import { mkdtemp, mkdir, readFile, realpath, rename, rm, symlink, unlink } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve, sep } from 'node:path';
+import { z } from 'zod';
 import { siteConfig } from '../../../../site.config.ts';
 import { articleLimit, imageLimit, readMarkdown, slugSchema, writeMarkdown } from '../../../../shared/content.ts';
 import { inspectBody, inspectImageFile } from '../../../../shared/articles.ts';
 import { atomicWrite, safePath, statIfExists } from '../../../../shared/files.ts';
 import { draftImage, markPublished, readDraft, revision } from './drafts.ts';
-import { exec, git, optionalGit, publishState, remoteInfo } from './git.ts';
+import { exec, git, optionalGit, publishState, remoteInfo, trackedArchivePaths } from './git.ts';
 
 const reviewLifetime = 15 * 60 * 1000;
 const branchRef = `refs/heads/${siteConfig.branch}`;
@@ -20,9 +21,28 @@ const secretPatterns = [
 
 interface Material { path: string; bytes?: Buffer; before?: Buffer; mode?: number }
 type Operation =
-  | { kind: 'publish'; id: string; revision: string }
+  | { kind: 'publish'; id: string; revision: string; slug: string; title: string }
   | { kind: 'delete'; title: string };
 interface Candidate { files: Material[]; message: string; operation: Operation }
+const objectId = z.string().regex(/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/);
+const pendingSchema = z.strictObject({
+  token: z.uuid(), kind: z.enum(['publish', 'delete']), title: z.string(),
+  parent: objectId, commit: objectId, message: z.string().optional(),
+});
+type Pending = z.infer<typeof pendingSchema>;
+type Remote = Awaited<ReturnType<typeof remoteInfo>>;
+interface DeliveryDetails {
+  kind: Operation['kind'];
+  title: string;
+  deployment: 'not-confirmed';
+  actionsUrl?: string;
+  message?: string;
+}
+export type Delivery = DeliveryDetails & (
+  | { push: 'succeeded'; commit: string; retryToken?: never }
+  | { push: 'failed'; commit: string; retryToken: string }
+  | { push: 'skipped'; commit?: never; retryToken?: never }
+);
 
 async function projectRoot(root: string) {
   const top = await optionalGit(root, ['rev-parse', '--show-toplevel']);
@@ -39,14 +59,15 @@ async function publicationCandidate(root: string, id: string, expectedRevision: 
   if (draft.sourceSlug && draft.sourceSlug !== slug) throw new Error('A published slug cannot be changed in the CMS.');
   const articlePath = `content/posts/${slug}.md`;
   const path = await safePath(root, articlePath);
-  const existing = await statIfExists(path) ? await readFile(path) : undefined;
+  const existingInfo = await statIfExists(path);
+  const existing = existingInfo ? await readFile(path) : undefined;
   if (draft.sourceSlug && (!existing || revision(existing) !== draft.sourceHash)) throw new Error('The public article changed after this draft was created.');
   if (!draft.sourceSlug && existing) {
     throw new Error(`The slug "${slug}" is already in use.`);
   }
   const raw = writeMarkdown({ ...data, draft: false }, body);
   if (secretPatterns.some((pattern) => pattern.test(raw))) throw new Error('Possible credential detected in this article. Remove it before publishing.');
-  const files: Material[] = [{ path: articlePath, bytes: Buffer.from(raw), before: existing }];
+  const files: Material[] = [{ path: articlePath, bytes: Buffer.from(raw), before: existing, mode: existingInfo?.mode }];
   for (const name of inspectBody(body, slug)) {
     const imagePath = await draftImage(root, id, slug, name);
     const info = imagePath && await statIfExists(imagePath);
@@ -58,11 +79,11 @@ async function publicationCandidate(root: string, id: string, expectedRevision: 
     const destInfo = await statIfExists(destinationPath);
     if (destInfo && destInfo.size > imageLimit) throw new Error(`Oversized destination image: ${name}`);
     const before = destInfo ? await readFile(destinationPath) : undefined;
-    if (!before?.equals(bytes)) files.push({ path: destination, bytes, before });
+    files.push({ path: destination, bytes, before, mode: destInfo?.mode });
   }
   return {
     files, message: `content: ${draft.sourceSlug ? 'update' : 'publish'} ${slug}`,
-    operation: { kind: 'publish', id, revision: expectedRevision },
+    operation: { kind: 'publish', id, revision: expectedRevision, slug, title: data.title },
   };
 }
 
@@ -103,6 +124,31 @@ async function applyFile(path: string, bytes?: Buffer, mode?: number) {
   else await unlink(path);
 }
 
+async function reviewedPath(root: string, file: Material) {
+  const destination = await safePath(root, file.path, { createParents: file.bytes !== undefined });
+  const current = await statIfExists(destination) ? await readFile(destination) : undefined;
+  if (!sameContent(current, file.before)) throw new Error(`Local file changed: ${file.path}. Prepare the change again.`);
+  return destination;
+}
+
+async function trashLocalArticle(root: string, files: Material[]) {
+  const trash = `.local-drafts/.trash/post-${randomUUID()}`;
+  const moved: { from: string; to: string }[] = [];
+  try {
+    for (const file of files) {
+      const from = await reviewedPath(root, file);
+      const to = await safePath(root, `${trash}/${file.path}`, { createParents: true });
+      await rename(from, to);
+      moved.push({ from, to });
+    }
+  } catch (error) {
+    for (const { from, to } of moved.reverse()) {
+      if (!(await statIfExists(from))) await rename(to, from);
+    }
+    throw error;
+  }
+}
+
 function sameContent(current?: Buffer, expected?: Buffer) {
   return current ? !!expected?.equals(current) : expected === undefined;
 }
@@ -113,8 +159,7 @@ function assertReviewedScope(actual: string[], paths: string[]) {
 }
 
 export function publishing(root: string, verifyBuild = verifyCandidateBuild) {
-  let review: (Candidate & { token: string; head: string; tree: string; expires: number }) | undefined;
-  let pending: { token: string; operation: Operation; parent: string; commit: string } | undefined;
+  let review: (Candidate & { token: string; expires: number; commitPlan?: { head: string; tree: string; paths: string[] } }) | undefined;
   let busy = false;
 
   async function exclusive<T>(action: () => Promise<T>) {
@@ -123,29 +168,43 @@ export function publishing(root: string, verifyBuild = verifyCandidateBuild) {
     try { return await action(); } finally { busy = false; }
   }
 
-  async function deliver(delivery: NonNullable<typeof pending>) {
-    const { commit, parent, operation } = delivery;
-    const title = operation.kind === 'delete' ? operation.title : undefined;
+  const pendingPath = (createParents = false) => safePath(root, '.local-drafts/.delivery.json', { createParents });
+
+  async function readPending() {
+    const path = await pendingPath();
+    if (await statIfExists(path)) return pendingSchema.parse(JSON.parse(await readFile(path, 'utf8')));
+  }
+
+  async function savePending(delivery: Pending) {
+    await atomicWrite(await pendingPath(true), JSON.stringify(delivery), 0o600);
+  }
+
+  function pendingStatus({ token, kind, title, commit, message }: Pending): Delivery {
+    return { kind, title, commit, push: 'failed', deployment: 'not-confirmed', retryToken: token, message };
+  }
+
+  async function deliver(delivery: Pending, preflight?: Remote): Promise<Delivery> {
+    const { commit, parent, kind, title } = delivery;
     let actionsUrl: string | undefined;
     try {
-      const [local, remote] = await Promise.all([optionalGit(root, ['rev-parse', '--verify', branchRef]), remoteInfo(root)]);
+      const [local, remote] = await Promise.all([optionalGit(root, ['rev-parse', '--verify', branchRef]), preflight ?? remoteInfo(root)]);
       actionsUrl = remote.actionsUrl;
-      if (local !== commit || ![parent, commit].includes(remote.remoteHead)) throw new Error('HEAD or origin changed. Review the local commit and synchronize manually.');
-      if (remote.remoteHead !== commit) {
+      const alreadySent = remote.remoteHead === commit || (remote.remoteHead !== parent &&
+        await git(root, ['merge-base', '--is-ancestor', commit, remote.remoteHead]).then(() => true, () => false));
+      if (!alreadySent) {
+        if (local !== commit || remote.remoteHead !== parent) {
+          throw new Error('The branch changed after this action. Check the repository before retrying.');
+        }
         try { await git(root, ['push', '--porcelain', 'origin', `${commit}:${branchRef}`]); }
-        catch { throw new Error('Git push failed. Check your network, remote credentials and branch rules.'); }
+        catch { throw new Error('Could not sync with GitHub. Check your connection, Git credentials and branch rules, then retry.'); }
       }
     } catch (error) {
-      pending = delivery;
-      return { commit, title, push: 'failed', deployment: 'not-confirmed', actionsUrl, retryToken: delivery.token, message: (error as Error).message };
+      const pending = { ...delivery, message: (error as Error).message };
+      await savePending(pending);
+      return { ...pendingStatus(pending), actionsUrl };
     }
-    pending = undefined;
-    let message: string | undefined;
-    if (operation.kind === 'publish') {
-      try { await markPublished(root, operation.id, operation.revision); }
-      catch { message = 'Push succeeded. The local draft could not be marked as published.'; }
-    }
-    return { commit, title, push: 'succeeded', deployment: 'not-confirmed', actionsUrl, message };
+    await rm(await pendingPath(), { force: true });
+    return { kind, title, commit, push: 'succeeded', deployment: 'not-confirmed', actionsUrl };
   }
 
   async function prepareCandidate(load: () => Promise<Candidate>) {
@@ -155,7 +214,13 @@ export function publishing(root: string, verifyBuild = verifyCandidateBuild) {
       const candidate = await load();
       const { files, message, operation } = candidate;
       const paths = files.map((file) => file.path);
-      const { head, actionsUrl } = await publishState(root, paths);
+      const token = randomUUID();
+      if (operation.kind === 'delete' && (await trackedArchivePaths(root, paths)).size === 0) {
+        review = { ...candidate, token, expires: Date.now() + reviewLifetime };
+        return { token, paths, diff: '', expires: review.expires, kind: operation.kind, title: operation.title, localOnly: true };
+      }
+      if (await readPending()) throw new Error('An earlier change is saved locally. Sync it from the archive before publishing another change.');
+      const head = await publishState(root, paths);
       const temporary = await mkdtemp(join(tmpdir(), 'archive-publish-'));
       try {
         const gitDirectory = (await git(root, ['rev-parse', '--absolute-git-dir'])).trim();
@@ -170,15 +235,18 @@ export function publishing(root: string, verifyBuild = verifyCandidateBuild) {
         };
         await git(root, ['read-tree', head], { env });
         await git(root, ['checkout-index', '--all', `--prefix=${snapshot}${sep}`], { env });
+        const staged = [];
         for (const file of files) {
           const destination = await safePath(snapshot, file.path, { createParents: file.bytes !== undefined });
-          if (operation.kind === 'delete' && (!(await statIfExists(destination)) ||
-            !sameContent(await readFile(destination), file.before))) {
+          const present = await statIfExists(destination);
+          if (operation.kind === 'delete' && !present) continue;
+          if (operation.kind === 'delete' && !sameContent(await readFile(destination), file.before)) {
             throw new Error(`The article or one of its assets does not match Git: ${file.path}`);
           }
-          await applyFile(destination, file.bytes);
+          await applyFile(destination, file.bytes, file.mode);
+          staged.push(file.path);
         }
-        await git(root, ['add', '--', ...paths], { env });
+        await git(root, ['add', '--', ...staged], { env });
         const actual = (await git(root, ['diff', '--cached', '--name-only', '-z'], { env })).split('\0').filter(Boolean);
         assertReviewedScope(actual, paths);
         // Build the staged blobs, including any Git line-ending conversion.
@@ -198,10 +266,10 @@ export function publishing(root: string, verifyBuild = verifyCandidateBuild) {
         if (operation.kind === 'publish' && (await readDraft(root, operation.id)).revision !== operation.revision) {
           throw new Error('The draft changed during verification. Prepare it again.');
         }
-        review = { token: randomUUID(), ...candidate, head, tree, expires: Date.now() + reviewLifetime };
+        review = { ...candidate, token, commitPlan: { head, tree, paths: actual }, expires: Date.now() + reviewLifetime };
         return {
-          token: review.token, paths: actual, diff, message, actionsUrl, expires: review.expires,
-          kind: operation.kind, title: operation.kind === 'delete' ? operation.title : undefined,
+          token, paths: operation.kind === 'delete' ? paths.toSorted() : actual, diff, message, expires: review.expires,
+          kind: operation.kind, title: operation.title, localOnly: false,
         };
       } finally {
         await rm(temporary, { recursive: true, force: true });
@@ -218,35 +286,46 @@ export function publishing(root: string, verifyBuild = verifyCandidateBuild) {
       return prepareCandidate(() => deletionCandidate(root, slug));
     },
 
-    async confirm(token: string) {
+    async confirm(token: string): Promise<Delivery> {
       return exclusive(async () => {
         const approved = review;
         if (!approved || approved.token !== token || approved.expires < Date.now()) throw new Error('The publication review expired. Prepare it again.');
         review = undefined;
-        const { operation } = approved;
+        const { operation, commitPlan } = approved;
         if (operation.kind === 'publish' && (await readDraft(root, operation.id)).revision !== operation.revision) {
           throw new Error('The draft changed after review. Prepare it again.');
         }
         const paths = approved.files.map((file) => file.path);
-        await publishState(root, paths, approved.head);
+        if (!commitPlan) {
+          if ((await trackedArchivePaths(root, paths)).size) throw new Error('These files are now in Git. Review the removal again.');
+          await trashLocalArticle(root, approved.files);
+          return { kind: operation.kind, title: operation.title, push: 'skipped', deployment: 'not-confirmed' };
+        }
+        const remote = await remoteInfo(root).catch((error: Error) => error);
+        if (!(remote instanceof Error) && commitPlan.head !== remote.remoteHead) {
+          throw new Error('Local HEAD and origin differ. Sync your repository before retrying so only this change is sent.');
+        }
+        await publishState(root, paths, commitPlan.head);
+        if (operation.kind === 'publish' && (await readDraft(root, operation.id)).revision !== operation.revision) {
+          throw new Error('The draft changed after review. Prepare it again.');
+        }
         const touched: Material[] = [];
         let commit = '';
         try {
           for (const file of approved.files) {
-            const destination = await safePath(root, file.path, { createParents: file.bytes !== undefined });
-            const current = await statIfExists(destination) ? await readFile(destination) : undefined;
-            if (!sameContent(current, file.before)) throw new Error(`Local file changed: ${file.path}`);
-            await applyFile(destination, file.bytes);
+            const destination = await reviewedPath(root, file);
+            if (sameContent(file.before, file.bytes)) continue;
+            await applyFile(destination, file.bytes, file.mode);
             touched.push(file);
           }
-          await git(root, ['add', '--', ...paths]);
-          if ((await git(root, ['write-tree'])).trim() !== approved.tree) throw new Error('The current index differs from the approved tree.');
-          await git(root, ['commit', '--only', '-m', approved.message, '--', ...paths]);
+          await git(root, ['add', '--', ...commitPlan.paths]);
+          if ((await git(root, ['write-tree'])).trim() !== commitPlan.tree) throw new Error('The current index differs from the approved tree.');
+          await git(root, ['commit', '--only', '-m', approved.message, '--', ...commitPlan.paths]);
           commit = (await git(root, ['rev-parse', 'HEAD'])).trim();
         } catch (error) {
           const head = await optionalGit(root, ['rev-parse', 'HEAD']);
-          if (head === approved.head && touched.length) {
-            await git(root, ['restore', '--staged', `--source=${approved.head}`, '--', ...touched.map(({ path }) => path)]).catch(() => {});
+          if (head === commitPlan.head) {
+            await git(root, ['restore', '--staged', `--source=${commitPlan.head}`, '--', ...commitPlan.paths]).catch(() => {});
             for (const file of touched) {
               const destination = await safePath(root, file.path);
               const current = await statIfExists(destination) ? await readFile(destination) : undefined;
@@ -260,18 +339,33 @@ export function publishing(root: string, verifyBuild = verifyCandidateBuild) {
           git(root, ['rev-parse', `${commit}^{tree}`]).then((value) => value.trim()),
           git(root, ['rev-parse', `${commit}^`]).then((value) => value.trim()),
         ]);
-        if (tree !== approved.tree || parent !== approved.head) {
+        if (tree !== commitPlan.tree || parent !== commitPlan.head) {
           throw new Error(`Commit ${commit} exists locally and differs from the review. Inspect it before taking any further Git action.`);
         }
-        return deliver({ token: randomUUID(), operation, parent, commit });
+        const delivery: Pending = { token: randomUUID(), kind: operation.kind, title: operation.title, parent, commit,
+          message: remote instanceof Error ? remote.message : undefined };
+        await savePending(delivery);
+        let draftMessage: string | undefined;
+        if (operation.kind === 'publish') {
+          try { await markPublished(root, operation.id, operation.revision, operation.slug, revision(approved.files[0].bytes!)); }
+          catch { draftMessage = 'The article is saved in the archive. Its local draft could not be marked as published.'; }
+        }
+        const result = remote instanceof Error ? pendingStatus(delivery) : await deliver(delivery, remote);
+        return { ...result, message: [result.message, draftMessage].filter(Boolean).join(' ') || undefined };
       });
     },
 
     async retry(token: string) {
       return exclusive(async () => {
+        const pending = await readPending();
         if (!pending || pending.token !== token) throw new Error('No approved push to retry. Check the Git status.');
         return deliver(pending);
       });
+    },
+
+    async pending() {
+      const pending = await readPending();
+      return pending ? pendingStatus(pending) : null;
     },
   };
 }

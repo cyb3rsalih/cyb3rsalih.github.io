@@ -1,20 +1,25 @@
 import type { createDraft, listDrafts } from '../server/drafts.ts';
 import type { gitStatus, remoteInfo } from '../server/git.ts';
-import type { publishing } from '../server/publish.ts';
+import type { Delivery, publishing } from '../server/publish.ts';
 import type { PostData } from '../../../../shared/content.ts';
 
 export type Draft = Awaited<ReturnType<typeof createDraft>>;
 export type Dashboard = {
-  published: (PostData & { modified: string })[];
+  published: (PostData & { modified: string; tracked: boolean })[];
   drafts: Awaited<ReturnType<typeof listDrafts>>;
   git: Awaited<ReturnType<typeof gitStatus>>;
+  pending: Delivery | null;
 };
 export type Remote = Awaited<ReturnType<typeof remoteInfo>> & { state: string };
 export type Review = Awaited<ReturnType<ReturnType<typeof publishing>['prepare']>>;
-export type Delivery = Awaited<ReturnType<ReturnType<typeof publishing>['confirm']>>;
+export type { Delivery };
 
 let session: Promise<{ csrf: string }> | undefined;
 export async function api<T>(path: string, method = 'GET', body?: object | File, signal?: AbortSignal): Promise<T> {
+  return request<T>(path, method, body, signal, true);
+}
+
+async function request<T>(path: string, method: string, body: object | File | undefined, signal: AbortSignal | undefined, retry: boolean): Promise<T> {
   const headers = new Headers();
   if (method !== 'GET') {
     session ??= fetch('/api/session').then((result) => {
@@ -30,8 +35,11 @@ export async function api<T>(path: string, method = 'GET', body?: object | File,
   const response = await fetch(`/api/${path}`, {
     method, headers, signal, body: body instanceof File ? body : body ? JSON.stringify(body) : undefined,
   });
-  if (response.status === 403) session = undefined;
   const payload = await response.json().catch(() => ({}));
+  if (method !== 'GET' && response.status === 403 && payload.error === 'Invalid CSRF token or origin.') {
+    session = undefined;
+    if (retry) return request<T>(path, method, body, signal, false);
+  }
   if (!response.ok) throw new Error(payload.error ?? `Request returned HTTP ${response.status}.`);
   return payload as T;
 }

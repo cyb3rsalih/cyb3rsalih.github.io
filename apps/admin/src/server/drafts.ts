@@ -38,7 +38,7 @@ export async function listDrafts(root: string) {
     if (draft.publishedRevision === draft.revision) continue;
     let title: string | undefined;
     try { title = readMarkdown(draft.raw).data.title; } catch { /* Incomplete frontmatter is allowed in drafts. */ }
-    drafts.push({ id: draft.id, title: title ?? 'Untitled draft', modified: draft.modified, sourceSlug: draft.sourceSlug });
+    drafts.push({ id: draft.id, title: title ?? 'Untitled draft', modified: draft.modified, revision: draft.revision, sourceSlug: draft.sourceSlug });
   }
   return drafts.sort((a, b) => b.modified.localeCompare(a.modified));
 }
@@ -76,9 +76,17 @@ export async function writeDraft(root: string, id: string, raw: string, expected
   return readDraft(root, id);
 }
 
-export async function markPublished(root: string, id: string, publishedRevision: string) {
-  const { sourceSlug, sourceHash } = await readDraft(root, id);
+export async function markPublished(root: string, id: string, publishedRevision: string, sourceSlug: string, sourceHash: string) {
+  await readDraft(root, id);
   await atomicWrite(await safePath(root, `.local-drafts/${id}/meta.json`), JSON.stringify({ sourceSlug, sourceHash, publishedRevision }));
+}
+
+export async function trashDraft(root: string, id: string, expectedRevision: string) {
+  const draft = await readDraft(root, id);
+  if (draft.revision !== expectedRevision) throw new Error('This draft changed. Refresh the list and try again.');
+  const source = await safePath(root, `.local-drafts/${id}`, { directory: true });
+  const destination = await safePath(root, `.local-drafts/.trash/draft-${id}-${randomUUID()}`, { directory: true, createParents: true });
+  await rename(source, destination);
 }
 
 export async function putImage(root: string, id: string, bytes: Buffer, mime: string, filename: string) {

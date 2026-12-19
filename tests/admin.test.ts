@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { readFile, writeFile, mkdir } from 'node:fs/promises';
+import { copyFile, readFile, readdir, writeFile, mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import test from 'node:test';
 import { createAdmin } from '../apps/admin/src/server/http.ts';
@@ -65,6 +65,9 @@ test('Fastify checks host, origin, CSRF and draft revisions', async (t) => {
   assert.equal(stale.statusCode, 400);
   assert.equal((await app.inject({ url: path, headers: { host } })).json().raw, 'incomplete YAML');
   assert.equal((await app.inject({ method: 'POST', url: `${path}/images`, headers: { ...headers, 'content-type': 'image/png', 'x-file-name': 'image.png' }, payload: Buffer.from('not an image') })).statusCode, 400);
+  assert.equal((await app.inject({ method: 'DELETE', url: path, headers, payload: { revision: draft.revision } })).statusCode, 400);
+  assert.equal((await app.inject({ method: 'DELETE', url: path, headers, payload: { revision: saved.json().revision } })).statusCode, 200);
+  assert.equal((await app.inject({ url: path, headers: { host } })).statusCode, 400);
 });
 
 test('Markdown preview keeps formatting and strips unsanctioned HTML and remote images', async () => {
@@ -96,6 +99,7 @@ test('publishes the reviewed Markdown and image through the real build to a bare
   assert.equal(await statIfExists(join(root, paths[1])), undefined);
   const result = await workflow.confirm(review.token);
   assert.equal(result.push, 'succeeded', result.message);
+  assert.ok(result.commit);
   assert.equal(result.deployment, 'not-confirmed');
   assert.deepEqual((await git(root, ['diff-tree', '--no-commit-id', '--name-only', '-r', result.commit])).trim().split('\n'), paths);
   assert.match(await git(root, ['ls-remote', 'origin', 'refs/heads/main']), new RegExp(result.commit));
@@ -145,9 +149,61 @@ test('keeps the local commit on push failure and retries that exact commit', asy
   assert.equal((await git(root, ['rev-parse', 'HEAD'])).trim(), failure.commit);
   assert.equal((await readDraft(root, draft.id)).revision, draft.revision);
   await git(origin, ['config', '--unset', 'receive.hideRefs']);
-  const retry = await workflow.retry(failure.retryToken!);
+  const restarted = publishing(root, async () => {});
+  assert.equal((await restarted.pending())?.commit, failure.commit);
+  const retry = await restarted.retry(failure.retryToken!);
   assert.equal(retry.commit, failure.commit);
   assert.equal(retry.push, 'succeeded');
+  assert.equal(await restarted.pending(), null);
+});
+
+test('publishes an imported article and its existing untracked image after the remote returns', { timeout: 150_000 }, async (t) => {
+  const { root, origin, temp } = await repository(t, true);
+  const paths = [`assets/posts/${post.slug}/diagram.png`, `content/posts/${post.slug}.md`];
+  await mkdir(join(root, 'assets/posts', post.slug), { recursive: true });
+  await copyFile(join(root, 'assets/posts/fixture-infrastructure/diagram.png'), join(root, paths[0]));
+  await writeFile(join(root, paths[1]), writeMarkdown({ ...post, draft: false }, `![Imported](/media/${post.slug}/diagram.png)\n`));
+  await writeFile(join(root, 'content/posts/local.md'), 'Unrelated local file');
+  const draft = await createDraft(root, post.slug);
+  const workflow = publishing(root);
+  await git(root, ['remote', 'set-url', 'origin', join(temp, 'unavailable.git')]);
+  const review = await workflow.prepare(draft.id, draft.revision);
+  assert.deepEqual(review.paths, paths);
+  const result = await workflow.confirm(review.token);
+  assert.equal(result.push, 'failed');
+  assert.ok(result.commit && result.retryToken);
+  assert.equal((await git(root, ['diff-tree', '--no-commit-id', '--name-only', '-r', result.commit])).trim(), paths.join('\n'));
+  assert.equal(await readFile(join(root, 'content/posts/local.md'), 'utf8'), 'Unrelated local file');
+  await git(root, ['remote', 'set-url', 'origin', origin]);
+  const restarted = publishing(root);
+  assert.equal((await restarted.retry(result.retryToken)).push, 'succeeded');
+  assert.equal((await readDraft(root, draft.id)).publishedRevision, draft.revision);
+});
+
+test('moves an untracked article to local trash without changing HEAD, origin, or staged files', async (t) => {
+  const { root, origin } = await repository(t);
+  const slug = post.slug;
+  const path = `content/posts/${slug}.md`;
+  const original = writeMarkdown({ ...post, draft: false }, 'Imported article.\n');
+  await writeFile(join(root, path), original);
+  await writeFile(join(root, 'staged.txt'), 'Keep staged');
+  await git(root, ['add', '--', 'staged.txt']);
+  const head = await git(root, ['rev-parse', 'HEAD']);
+  const workflow = publishing(root, async () => { assert.fail('A local removal should never build or push'); });
+  const stale = await workflow.prepareDeletion(slug);
+  assert.equal(stale.localOnly, true);
+  await writeFile(join(root, path), original + 'New revision.\n');
+  await assert.rejects(workflow.confirm(stale.token), /Local file changed/);
+  const review = await workflow.prepareDeletion(slug);
+  assert.deepEqual(review.paths, [path]);
+  const removed = await workflow.confirm(review.token);
+  assert.equal(removed.push, 'skipped');
+  assert.equal(await statIfExists(join(root, path)), undefined);
+  const [backup] = await readdir(join(root, '.local-drafts/.trash'));
+  assert.equal(await readFile(join(root, '.local-drafts/.trash', backup, path), 'utf8'), original + 'New revision.\n');
+  assert.equal(await git(root, ['diff', '--cached', '--name-only']), 'staged.txt\n');
+  assert.equal(await git(root, ['rev-parse', 'HEAD']), head);
+  assert.equal(await git(origin, ['rev-parse', 'HEAD']), head);
 });
 
 test('a failed commit restores the reviewed paths and preserves the saved draft', async (t) => {

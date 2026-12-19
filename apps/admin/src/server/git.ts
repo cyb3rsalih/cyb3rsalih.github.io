@@ -30,15 +30,19 @@ export function actionsLink(remote: string) {
 }
 
 export async function remoteInfo(root: string) {
-  const fetchUrl = (await git(root, ['remote', 'get-url', 'origin'])).trim();
-  const pushUrls = (await git(root, ['remote', 'get-url', '--push', '--all', 'origin'])).trim().split('\n');
+  const [fetchUrl, push] = await Promise.all([
+    optionalGit(root, ['remote', 'get-url', 'origin']),
+    optionalGit(root, ['remote', 'get-url', '--push', '--all', 'origin']),
+  ]);
+  if (!fetchUrl) throw new Error('No origin is configured. Add the repository remote and retry sync.');
+  const pushUrls = push.split('\n');
   if (pushUrls.length !== 1 || pushUrls[0] !== fetchUrl) throw new Error('Use the same single origin URL for fetch and push.');
   if (!fetchUrl || !/^(?:https:\/\/[^@/]+\/|ssh:\/\/|[\w.-]+@[\w.-]+:|(?:\/|\.\.?\/)[^\r\n]+)/.test(fetchUrl)) {
     throw new Error('Use an SSH or credential-helper HTTPS origin URL, or a local test remote.');
   }
   let output: string;
   try {
-    output = await git(root, ['ls-remote', '--exit-code', 'origin', branchRef]);
+    output = await git(root, ['ls-remote', '--exit-code', 'origin', branchRef], { timeout: 10_000 });
   } catch (error) {
     if ((error as { code?: number }).code === 2) throw new Error(`origin has no ${branchRef}. Push the initial project manually.`);
     throw new Error('Could not read origin. Check the connection and your configured Git credentials.');
@@ -61,6 +65,14 @@ export async function gitStatus(root: string) {
   return { branch, head, changes: status.split('\n').filter(Boolean), upstream, ahead, behind, hasOrigin };
 }
 
+export async function trackedArchivePaths(root: string, paths: string[]) {
+  const [index, head] = await Promise.all([
+    git(root, ['ls-files', '--cached', '-z', '--', ...paths]),
+    git(root, ['ls-tree', '-r', '--name-only', '-z', 'HEAD', '--', ...paths]),
+  ]);
+  return new Set((index + head).split('\0').filter(Boolean));
+}
+
 export async function publishState(root: string, paths: string[], expectedHead?: string) {
   const [branch, head, gitDirectory, conflicts, staged] = await Promise.all([
     git(root, ['branch', '--show-current']).then((value) => value.trim()),
@@ -74,10 +86,9 @@ export async function publishState(root: string, paths: string[], expectedHead?:
   const markers = await Promise.all(['MERGE_HEAD', 'CHERRY_PICK_HEAD', 'REVERT_HEAD', 'rebase-apply', 'rebase-merge', 'sequencer', 'BISECT_START'].map((name) => statIfExists(join(gitDirectory, name))));
   if (conflicts || markers.some(Boolean)) throw new Error('Resolve the in-progress Git operation before publishing.');
   if (staged) throw new Error('Finish your staged changes before publishing.');
-  if (paths.length && (await git(root, ['status', '--porcelain=v1', '--ignored', '--untracked-files=all', '--', ...paths])).trim()) {
-    throw new Error('The article or one of its assets already has local changes. Save or commit them manually before publishing.');
+  const changes = paths.length ? await git(root, ['status', '--porcelain=v1', '-z', '--ignored', '--untracked-files=all', '--', ...paths]) : '';
+  if (changes.split('\0').filter(Boolean).some((entry) => !entry.startsWith('?? '))) {
+    throw new Error('The article or one of its assets has local changes or is ignored by Git. Review those files before publishing.');
   }
-  const remote = await remoteInfo(root);
-  if (head !== remote.remoteHead) throw new Error('Local HEAD and origin differ. Synchronize manually before publishing so this push contains only the reviewed commit.');
-  return { head, ...remote };
+  return head;
 }

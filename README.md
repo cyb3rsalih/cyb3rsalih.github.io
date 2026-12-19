@@ -1,6 +1,6 @@
 # Retro teknik arşiv
 
-Astro ile üretilen statik bir kişisel arşiv ve yalnızca yerel bilgisayarda çalışan bir Git CMS. Yayındaki yazılar ve görseller düz dosyalardır. CMS isteğe bağlıdır. Sitedeki beş yazı, Markdown özelliklerini göstermek için hazırlanmış örneklerdir.
+Astro ile üretilen statik bir kişisel arşiv ve yalnızca yerel bilgisayarda çalışan bir Git CMS. Yayındaki yazılar ve görseller düz dosyalardır. CMS isteğe bağlıdır. Medium yazıları bu arşive aktarıldı.
 
 ## Yerel geliştirme
 
@@ -91,15 +91,13 @@ Yazıda görsel yoksa komuttan görsel yolunu çıkarın. Doğrudan `main` dalı
 
 ## CMS ile yazma ve yayınlama
 
-- **New article** ile yerel taslak açın veya yayınlanmış bir yazıya tıklayıp bir düzenleme taslağı oluşturun.
-- **Frontmatter** bölümünden bilgileri düzenleyin. Slug, Türkçe karakterler normalize edilerek oluşturulur. Başlığın sonradan değişmesi mevcut slug'ı korur. **Raw Markdown** ile dosyanın tamamını düzenleyebilirsiniz.
-- **Split**, **Edit** ve **Preview** görünümlerini kullanın. CodeMirror içinde biçimlendirme araçları, görsel seçme, sürükleme ve panodan yapıştırma çalışır. Görsel için alt metin girip eklemeyi onaylayın.
-- Taslaklar otomatik kaydedilir. **Save as draft** veya Ctrl/⌘+S ile kaydı hemen çalıştırın. Tam ekran düzeninden Escape ile çıkabilirsiniz.
-- **Publish** doğrulamayı çalıştırır. CMS, `main` dalının origin ile aynı commit üzerinde olduğunu ve Git'te çakışma veya devam eden işlem bulunmadığını kontrol eder. Önceden stage edilmiş değişikliklerinizi bitirin. İlgisiz unstaged ve untracked değişiklikler yerinde kalır.
-- CMS aday dosyaları ayrı Git indeksi ve geçici dizinde hazırlar. Çalışan projedeki bağımlılıkları kullanarak, son commit ve aday dosyalar üzerinden içerik doğrulaması, site tip kontrolü, Astro derlemesi ve Pagefind indekslemesi yapar.
-- **Commit and push** onayı sonrası yalnızca farkta gösterilen yazı ve görseller commit edilir. Bağlantı veya Git kuralı push'u engellerse commit yerelde kalır, taslak korunur. Açık oturumdaki **Retry push** aynı commit'i dener. Sunucu yeniden başladıysa Git durumunu ve commit'i inceleyip normal Git ile devam edin.
-- **./posts/** listesindeki **Delete…** yayımlanmış yazı ve Markdown'da referans verilen görseller için silme önizlemesi açar. **Delete and push** bu dosyaları tek commit ile kaldırır. Silinen sürüme Git geçmişinden erişebilirsiniz.
-- Push sonucunu CMS'de, Pages dağıtım sonucunu GitHub Actions'da izleyin. CMS incelemesi 15 dakika geçerlidir. Yerel Git hook'ları CMS'nin Git işlemlerinde devre dışıdır. Git ile manuel yayın kendi Git ayarlarınızı kullanır. Yayın öncesi olası anahtarların bazı yaygın biçimleri denetlenir. Farkı incelerken dosyaların ve görsellerin içeriğini kontrol edin.
+- **New article** ile yerel taslak açın. **Drafts** ve **Archive** listelerinde başlığa göre arayıp **Edit** ile yazıya dönün.
+- Başlığı ve metni doğrudan yazın. **Post settings** bölümünde adresi, açıklamayı ve kategoriyi düzenleyebilirsiniz. Yayınlanmış adresler sabit kalır. **Raw Markdown** dosyanın tamamını açar.
+- **Write**, **Preview** ve **Split** arasında geçiş yapabilirsiniz. Biçimlendirme ve açıklamalı görsel ekleme araçları editörde bulunur. Taslak otomatik kaydedilir. **Save draft** veya Ctrl/⌘+S ile hemen kaydedebilirsiniz.
+- **Publish** veya **Publish update** içeriği doğrular ve ayrı Git indeksindeki aday siteyi derler. **Publish to site** onayından sonra incelenen yazı ve görseller commit edilir. Yayın için `main` dalını kullanın ve önce stage edilmiş değişikliklerinizi bitirin.
+- Bağlantı veya kimlik doğrulama gönderimi engellerse commit yerelde kalır. **Retry sync** aynı commit'i tekrar dener. Admin yeniden başlatıldığında bekleyen işlem korunur. Uzak dal değiştiyse yeniden denemeden önce depoyu eşitleyin.
+- **Delete**, taslakları ve henüz Git'e girmemiş yazıları `.local-drafts/.trash` altına taşır. Git'e kayıtlı yazılarda **Remove from site** kapsamı gösterilen kaldırma işlemini commit eder ve gönderir. Silinen sürüme Git geçmişinden erişebilirsiniz.
+- Git ayrıntıları **Repository details** altında, siteye dağıtım sonucu GitHub Actions'da görünür. Yayın öncesinde olası anahtarların bazı yaygın biçimleri denetlenir. CMS incelemesi 15 dakika geçerlidir ve CMS Git işlemlerinde yerel hook'lar devre dışıdır.
 
 ## GitHub Pages
 

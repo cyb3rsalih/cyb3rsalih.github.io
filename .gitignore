@@ -2,6 +2,7 @@ node_modules
 dist/
 .astro/
 .local-drafts
+/medium-tum-yazilar/
 .env
 .env.*
 *.local
